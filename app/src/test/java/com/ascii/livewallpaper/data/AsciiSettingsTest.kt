@@ -90,4 +90,21 @@ class AsciiSettingsTest {
         assertFalse(RuStrings.appTitle == EnStrings.appTitle)
         assertFalse(RuStrings.applyWallpaper == EnStrings.applyWallpaper)
     }
+
+    @Test
+    fun `all 5 audio visualizer styles have unique shader values and RU-EN strings`() {
+        val styles = AudioVisualizerStyle.entries
+        assertEquals(5, styles.size)
+        assertEquals(styles.size, styles.map { it.shaderValue }.toSet().size)
+        styles.forEach { style ->
+            assertTrue(RuStrings.audioStyleTitle(style).isNotBlank())
+            assertTrue(EnStrings.audioStyleTitle(style).isNotBlank())
+            assertTrue(RuStrings.audioStyleSubtitle(style).isNotBlank())
+            assertTrue(EnStrings.audioStyleSubtitle(style).isNotBlank())
+        }
+
+        val defaults = AsciiSettings()
+        assertFalse(defaults.audioVisualizerEnabled)
+        assertEquals(AudioVisualizerStyle.BARS, defaults.audioVisualizerStyle)
+    }
 }

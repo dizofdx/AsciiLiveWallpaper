@@ -34,19 +34,31 @@ class AsciiWallpaperService : WallpaperService() {
         private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private val repository = SettingsRepository(applicationContext)
         private val eglManager = EglSurfaceManager()
-        private val renderer = AsciiGLRenderer(applicationContext)
 
         private var renderThread: HandlerThread? = null
         private var renderHandler: Handler? = null
 
         @Volatile private var isVisible = false
+        @Volatile private var frameLoopActive = false
         @Volatile private var viewportW = 1080
         @Volatile private var viewportH = 1920
         @Volatile private var currentSettings = AsciiSettings()
 
+        private val renderer = AsciiGLRenderer(applicationContext) {
+            renderHandler?.post {
+                if (isVisible && eglManager.isReady && !frameLoopActive) {
+                    scheduleNextFrame()
+                }
+            }
+        }
+
         private val frameRunnable = object : Runnable {
             override fun run() {
-                if (!isVisible || !eglManager.isReady) return
+                if (!isVisible || !eglManager.isReady) {
+                    frameLoopActive = false
+                    return
+                }
+                frameLoopActive = true
 
                 val frameStartMs = System.currentTimeMillis()
                 if (eglManager.makeCurrent()) {
@@ -54,16 +66,28 @@ class AsciiWallpaperService : WallpaperService() {
                     eglManager.swapBuffers()
                 }
 
-                // Static photos only keep animating while Matrix Rain or Touch Ripple is active
+                // Static photos sleep at 0% GPU once drawn unless Matrix Rain, Ripple, or active Audio is running
+                val audioActive = renderer.needsAudioAnimation()
                 val isStaticPhoto = currentSettings.sourceType == SourceType.IMAGE &&
                     currentSettings.mediaUri != null &&
                     !currentSettings.matrixRain &&
-                    !renderer.hasActiveTouchRipple()
+                    !renderer.hasActiveTouchRipple() &&
+                    !audioActive
                 if (isStaticPhoto) {
+                    frameLoopActive = false
                     return
                 }
 
-                val targetFrameMs = (1000L / currentSettings.targetFps.coerceIn(30, 120)).coerceAtLeast(8L)
+                val effectiveFps = if (currentSettings.sourceType == SourceType.IMAGE &&
+                    !currentSettings.matrixRain &&
+                    !renderer.hasActiveTouchRipple() &&
+                    audioActive
+                ) {
+                    currentSettings.targetFps.coerceIn(30, 60)
+                } else {
+                    currentSettings.targetFps.coerceIn(30, 120)
+                }
+                val targetFrameMs = (1000L / effectiveFps).coerceAtLeast(8L)
                 val elapsedMs = System.currentTimeMillis() - frameStartMs
                 val delayMs = (targetFrameMs - elapsedMs).coerceAtLeast(1L)
                 renderHandler?.postDelayed(this, delayMs)
@@ -127,6 +151,7 @@ class AsciiWallpaperService : WallpaperService() {
             super.onVisibilityChanged(visible)
             isVisible = visible
             renderHandler?.post {
+                frameLoopActive = false
                 renderHandler?.removeCallbacks(frameRunnable)
                 renderer.setVisible(visible)
                 if (visible && eglManager.isReady) {
@@ -166,6 +191,7 @@ class AsciiWallpaperService : WallpaperService() {
 
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
             isVisible = false
+            frameLoopActive = false
             val latch = CountDownLatch(1)
             renderHandler?.post {
                 renderHandler?.removeCallbacks(frameRunnable)
@@ -191,6 +217,7 @@ class AsciiWallpaperService : WallpaperService() {
         }
 
         private fun scheduleNextFrame() {
+            frameLoopActive = true
             renderHandler?.removeCallbacks(frameRunnable)
             renderHandler?.post(frameRunnable)
         }

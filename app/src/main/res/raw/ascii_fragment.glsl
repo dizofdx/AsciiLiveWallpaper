@@ -41,7 +41,51 @@ uniform float uCrtCurvature;  // 0..1
 uniform vec2 uTouchPos;       // normalized 0..1 screen coords
 uniform float uTouchAge;      // seconds since touch (-1 = inactive)
 
+// Bottom audio visualizer uniforms
+uniform int uVizEnabled;        // 0/1
+uniform int uVizStyle;          // 0=Bars, 1=MirrorWave, 2=Horizon, 3=Dots, 4=MatrixPulse
+uniform float uVizHeight;       // 0.10..0.42
+uniform float uVizBottomMargin; // 0.0..0.18
+uniform float uVizOpacity;      // 0.35..1.0
+uniform float uVizBeatPulse;    // 0.0..1.0
+uniform float uAudioBands[24];
+uniform float uAudioPeaks[24];
+uniform float uAudioBass;
+uniform float uAudioEnergy;
+
 const float PI = 3.14159265359;
+
+float getBand(int idx) {
+    int i = clamp(idx, 0, 23);
+    return uAudioBands[i];
+}
+
+float getPeak(int idx) {
+    int i = clamp(idx, 0, 23);
+    return uAudioPeaks[i];
+}
+
+float sampleBandSmooth(float tNorm) {
+    float f = clamp(tNorm, 0.0, 1.0) * 23.0;
+    int i0 = int(floor(f));
+    int i1 = min(i0 + 1, 23);
+    return mix(getBand(i0), getBand(i1), fract(f));
+}
+
+float samplePeakSmooth(float tNorm) {
+    float f = clamp(tNorm, 0.0, 1.0) * 23.0;
+    int i0 = int(floor(f));
+    int i1 = min(i0 + 1, 23);
+    return mix(getPeak(i0), getPeak(i1), fract(f));
+}
+
+float barGapMask(float barInner, float cols, float baseGap) {
+    float cellStep = 24.0 / cols;
+    float gapHalf = max(0.0, baseGap - cellStep * 0.25);
+    return (gapHalf > 0.02)
+        ? (step(gapHalf, barInner) * step(barInner, 1.0 - gapHalf))
+        : 1.0;
+}
 
 float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -446,20 +490,29 @@ void main() {
     vec2 cellCenterUv = (cellIndex + 0.5) / gridSize;
     vec2 cellLocalUv = fract(screenUv * gridSize);
 
+    // Subtle bass-kick zoom & FX boost when audio visualizer is active
+    float beatAmount = (uVizEnabled != 0) ? clamp(uAudioBass * uVizBeatPulse, 0.0, 1.2) : 0.0;
+    float beatZoom = beatAmount * 0.038;
+    vec2 sampleUv = (beatZoom > 0.0001)
+        ? ((cellCenterUv - 0.5) * (1.0 - beatZoom) + 0.5)
+        : cellCenterUv;
+    float effectiveGlow = clamp(uGlow + beatAmount * 0.30, 0.0, 1.25);
+    float effectiveChromatic = clamp(uChromatic + beatAmount * 0.18, 0.0, 1.0);
+
     // 2x2 sub-cell box filter for clean anti-aliased luminance
     vec2 stepUv = 0.25 / gridSize;
-    vec3 c0 = sampleSource(cellCenterUv + vec2(-stepUv.x, -stepUv.y));
-    vec3 c1 = sampleSource(cellCenterUv + vec2( stepUv.x, -stepUv.y));
-    vec3 c2 = sampleSource(cellCenterUv + vec2(-stepUv.x,  stepUv.y));
-    vec3 c3 = sampleSource(cellCenterUv + vec2( stepUv.x,  stepUv.y));
+    vec3 c0 = sampleSource(sampleUv + vec2(-stepUv.x, -stepUv.y));
+    vec3 c1 = sampleSource(sampleUv + vec2( stepUv.x, -stepUv.y));
+    vec3 c2 = sampleSource(sampleUv + vec2(-stepUv.x,  stepUv.y));
+    vec3 c3 = sampleSource(sampleUv + vec2( stepUv.x,  stepUv.y));
     vec3 srcColor = (c0 + c1 + c2 + c3) * 0.25;
 
     // Optional Chromatic Aberration (RGB channel shift)
-    float chromaShift = uChromatic * 0.014;
+    float chromaShift = effectiveChromatic * 0.014;
     if (chromaShift > 0.0005) {
         vec2 shift = vec2(chromaShift, chromaShift * 0.25);
-        float rChan = sampleSource(cellCenterUv + shift).r;
-        float bChan = sampleSource(cellCenterUv - shift).b;
+        float rChan = sampleSource(sampleUv + shift).r;
+        float bChan = sampleSource(sampleUv - shift).b;
         srcColor = vec3(mix(srcColor.r, rChan, 0.85), srcColor.g, mix(srcColor.b, bChan, 0.85));
     }
 
@@ -468,11 +521,11 @@ void main() {
     // Optional Sobel Edge Detection boost
     vec2 oneCell = 1.0 / gridSize;
     float lR = 0.0, lL = 0.0, lU = 0.0, lD = 0.0;
-    if (uEdgeBoost > 0.01 || uGlow > 0.01) {
-        lR = computeLuma(sampleSource(cellCenterUv + vec2( oneCell.x, 0.0)));
-        lL = computeLuma(sampleSource(cellCenterUv + vec2(-oneCell.x, 0.0)));
-        lU = computeLuma(sampleSource(cellCenterUv + vec2(0.0,  oneCell.y)));
-        lD = computeLuma(sampleSource(cellCenterUv + vec2(0.0, -oneCell.y)));
+    if (uEdgeBoost > 0.01 || effectiveGlow > 0.01) {
+        lR = computeLuma(sampleSource(sampleUv + vec2( oneCell.x, 0.0)));
+        lL = computeLuma(sampleSource(sampleUv + vec2(-oneCell.x, 0.0)));
+        lU = computeLuma(sampleSource(sampleUv + vec2(0.0,  oneCell.y)));
+        lD = computeLuma(sampleSource(sampleUv + vec2(0.0, -oneCell.y)));
     }
     if (uEdgeBoost > 0.01) {
         float edgeMag = length(vec2(lR - lL, lU - lD));
@@ -490,6 +543,146 @@ void main() {
         float ring = exp(-pow((d - radius) * 16.0, 2.0)) * fade;
         touchHighlight = ring;
         luma = clamp(luma + ring * 0.55, 0.0, 1.0);
+    }
+
+    // Bottom Audio Visualizer evaluation in ASCII cell grid
+    float vizLuma = 0.0;
+    float vizMask = 0.0;
+    float vizPeakHit = 0.0;
+    float vizBackdropDim = 0.0;
+    if (uVizEnabled != 0) {
+        float vBottom = clamp(uVizBottomMargin, 0.0, 0.25);
+        float vHeight = clamp(uVizHeight, 0.08, 0.45);
+        float vTop = min(vBottom + vHeight, 0.92);
+        float xMargin = 0.03;
+
+        float bandFadeIn = smoothstep(vBottom - 0.035, vBottom + 0.01, cellCenterUv.y);
+        float bandFadeOut = 1.0 - smoothstep(vTop - 0.02, vTop + 0.055, cellCenterUv.y);
+        float zoneEnvelope = bandFadeIn * bandFadeOut;
+        float activity = clamp(uAudioEnergy * 2.4, 0.0, 1.0);
+        vizBackdropDim = zoneEnvelope * uVizOpacity * 0.60 * activity;
+
+        if (cellCenterUv.y >= vBottom && cellCenterUv.y <= vTop &&
+            cellCenterUv.x >= xMargin && cellCenterUv.x <= (1.0 - xMargin)) {
+            float localY = clamp((cellCenterUv.y - vBottom) / max(vTop - vBottom, 0.01), 0.0, 1.0);
+            float u = clamp((cellCenterUv.x - xMargin) / (1.0 - 2.0 * xMargin), 0.0, 1.0);
+            float rowStep = 1.0 / max(rows * (vTop - vBottom), 4.0);
+
+            if (uVizStyle == 0) {
+                // 0: Classic Bars with falling peak-hold caps
+                float barF = u * 24.0;
+                int barIdx = int(clamp(floor(barF), 0.0, 23.0));
+                float gapMask = barGapMask(fract(barF), cols, 0.14);
+
+                float amp = getBand(barIdx);
+                float peak = getPeak(barIdx);
+                float isPeak = step(abs(localY - peak), rowStep * 0.72) * step(0.025, peak);
+                float inBar = step(localY, amp) * step(0.012, amp);
+
+                if (gapMask > 0.5) {
+                    if (isPeak > 0.5) {
+                        vizLuma = 1.0;
+                        vizMask = 1.0;
+                        vizPeakHit = 1.0;
+                    } else if (inBar > 0.5) {
+                        float heightGrad = clamp(localY / max(amp, 0.05), 0.0, 1.0);
+                        vizLuma = mix(0.45, 0.96, heightGrad);
+                        vizMask = 0.95;
+                    } else if (localY < rowStep * 1.1 && uAudioEnergy > 0.004) {
+                        // Subtle baseline floor ticks only while audio is active
+                        vizLuma = 0.16 * smoothstep(0.004, 0.05, uAudioEnergy);
+                        vizMask = 0.50 * smoothstep(0.004, 0.05, uAudioEnergy);
+                    }
+                }
+            } else if (uVizStyle == 1) {
+                // 1: Mirror Wave (symmetric center-outward pulse)
+                float mirrorX = abs(u - 0.5) * 2.0;
+                float amp = sampleBandSmooth(mirrorX);
+                float peak = samplePeakSmooth(mirrorX);
+                float ripple = sin(u * 24.0 - uTime * 4.5) * 0.045 * uAudioEnergy;
+                float env = clamp(0.03 + amp * 0.44 + ripple, 0.02, 0.49);
+                float peakEnv = clamp(0.03 + peak * 0.44, 0.02, 0.49);
+                float dist = abs(localY - 0.5);
+
+                if (dist <= env) {
+                    float edgeFactor = clamp(1.0 - dist / max(env, 0.02), 0.0, 1.0);
+                    float isRidge = step(abs(dist - env), rowStep * 0.95);
+                    vizLuma = mix(0.95, 0.48, edgeFactor * 0.65);
+                    vizMask = 0.96;
+                    vizPeakHit = isRidge * amp;
+                } else if (abs(dist - peakEnv) <= rowStep * 0.65 && peak > 0.06) {
+                    vizLuma = 0.92;
+                    vizMask = 0.85;
+                    vizPeakHit = 0.85;
+                }
+            } else if (uVizStyle == 2) {
+                // 2: Synthwave Horizon (filled spectrum silhouette + glowing crest)
+                float amp = sampleBandSmooth(u);
+                float peak = samplePeakSmooth(u);
+                float curveH = clamp(0.03 + amp * 0.90, 0.02, 0.98);
+                float peakH = clamp(0.03 + peak * 0.90, 0.02, 0.98);
+
+                if (abs(localY - curveH) <= rowStep * 0.9 && amp > 0.02) {
+                    vizLuma = 1.0;
+                    vizMask = 1.0;
+                    vizPeakHit = 1.0;
+                } else if (localY < curveH && amp > 0.02) {
+                    float depthRatio = localY / max(curveH, 0.05);
+                    float contour = step(0.28, fract(localY * 7.5));
+                    vizLuma = mix(0.28, 0.88, depthRatio) * mix(0.55, 1.0, contour);
+                    vizMask = 0.90;
+                } else if (abs(localY - peakH) <= rowStep * 0.55 && peak > 0.08) {
+                    vizLuma = 0.72;
+                    vizMask = 0.75;
+                }
+            } else if (uVizStyle == 3) {
+                // 3: Dots / Minimalist LED Matrix
+                float barF = u * 24.0;
+                int barIdx = int(clamp(floor(barF), 0.0, 23.0));
+                float gapMask = barGapMask(fract(barF), cols, 0.16);
+
+                float amp = getBand(barIdx);
+                float peak = getPeak(barIdx);
+                float dotRow = fract(localY * 9.0);
+                float dotStepMask = step(0.28, dotRow);
+                float isPeak = step(abs(localY - peak), rowStep * 0.70) * step(0.04, peak);
+
+                if (gapMask > 0.5) {
+                    if (isPeak > 0.5) {
+                        vizLuma = 0.98;
+                        vizMask = 1.0;
+                        vizPeakHit = 0.95;
+                    } else if (localY <= amp && dotStepMask > 0.5 && amp > 0.025) {
+                        float t = clamp(localY / max(amp, 0.05), 0.0, 1.0);
+                        vizLuma = mix(0.32, 0.88, t);
+                        vizMask = 0.92;
+                    }
+                }
+            } else {
+                // 4: Matrix Pulse (upward digital trails pulsing with music)
+                float barF = u * 24.0;
+                int barIdx = int(clamp(floor(barF), 0.0, 23.0));
+                float amp = getBand(barIdx);
+                float seed = hash21(vec2(float(barIdx), 7.0));
+                float speed = 1.4 + amp * 2.8 + seed * 0.8;
+                float pulsePhase = fract(localY * 2.2 - uTime * speed + seed * 3.1);
+                float trail = smoothstep(0.0, 0.85, pulsePhase);
+
+                if (localY <= amp && amp > 0.02) {
+                    float tip = step(abs(localY - amp), rowStep * 1.1);
+                    vizLuma = max(trail * (0.45 + 0.55 * amp), tip);
+                    vizMask = 0.96;
+                    vizPeakHit = tip * amp;
+                }
+            }
+
+            vizLuma *= uVizOpacity;
+            vizMask *= uVizOpacity;
+        }
+    }
+
+    if (vizBackdropDim > 0.005) {
+        luma *= (1.0 - vizBackdropDim);
     }
 
     // Map luminance [0..1] to glyph index [0..uCharCount-1]
@@ -518,6 +711,13 @@ void main() {
         }
     }
 
+    if (vizMask > 0.02) {
+        luma = mix(luma, max(luma * (1.0 - vizMask * 0.85), vizLuma), vizMask);
+        int vizGlyph = int(clamp(floor(vizLuma * float(maxIdx) + 0.5), 0.0, float(maxIdx)));
+        glyphIdx = (vizMask > 0.45) ? vizGlyph : max(glyphIdx, vizGlyph);
+        rainBoost = max(rainBoost, mix(0.65, 1.0, vizMask));
+    }
+
     float glyphMask = sampleGlyphAtlas(glyphIdx, cellLocalUv) * clamp(rainBoost, 0.0, 1.0);
 
     // Color mode blending
@@ -528,6 +728,10 @@ void main() {
         float maxC = max(max(baseCol.r, baseCol.g), max(baseCol.b, 0.001));
         vec3 chroma = (luma > 0.005) ? (baseCol / maxC) : vec3(1.0);
         fg = chroma * mix(0.58, 1.0, luma);
+        if (vizMask > 0.05) {
+            vec3 vizTint = mix(uFgColor, fg, clamp(dot(srcColor, vec3(0.333)) * 1.4, 0.0, 0.65));
+            fg = mix(fg, vizTint, vizMask);
+        }
     } else if (uColorMode == 2 || uColorMode == 3) {
         // Duotone / Material You tonal ramp
         fg = mix(uBgColor, uFgColor, clamp(0.32 + luma * 0.78, 0.0, 1.0));
@@ -537,24 +741,27 @@ void main() {
     }
 
     // Apply chromatic fringe tint on bright glyphs even in Monochrome/Duotone
-    if (uChromatic > 0.01) {
-        float rMask = sampleGlyphAtlas(glyphIdx, cellLocalUv + vec2(uChromatic * 0.14, 0.0));
-        float bMask = sampleGlyphAtlas(glyphIdx, cellLocalUv - vec2(uChromatic * 0.14, 0.0));
+    if (effectiveChromatic > 0.01) {
+        float rMask = sampleGlyphAtlas(glyphIdx, cellLocalUv + vec2(effectiveChromatic * 0.14, 0.0));
+        float bMask = sampleGlyphAtlas(glyphIdx, cellLocalUv - vec2(effectiveChromatic * 0.14, 0.0));
         vec3 fringe = vec3(rMask, glyphMask, bMask) * fg;
-        fg = mix(fg, fringe, uChromatic * 0.75);
+        fg = mix(fg, fringe, effectiveChromatic * 0.75);
     }
 
     if (touchHighlight > 0.01) {
         fg = mix(fg, vec3(1.0), touchHighlight * 0.55);
     }
+    if (vizPeakHit > 0.01) {
+        fg = mix(fg, vec3(1.0), vizPeakHit * 0.62);
+    }
 
     vec3 color = mix(uBgColor, fg, glyphMask);
 
-    // Optional soft phosphor glow (4-neighbor cell bloom)
-    if (uGlow > 0.01) {
-        float nLuma = (lR + lL + lU + lD) * 0.25;
-        vec3 glowTint = (uColorMode == 1) ? srcColor : uFgColor;
-        color += glowTint * nLuma * uGlow * (0.30 + 0.70 * glyphMask) * 0.50;
+    // Optional soft phosphor glow (4-neighbor cell bloom + visualizer crest bloom)
+    if (effectiveGlow > 0.01) {
+        float nLuma = max((lR + lL + lU + lD) * 0.25, vizLuma * vizMask * 0.90);
+        vec3 glowTint = (uColorMode == 1 && vizMask < 0.3) ? srcColor : uFgColor;
+        color += glowTint * nLuma * effectiveGlow * (0.30 + 0.70 * glyphMask) * 0.50;
     }
 
     // Optional CRT scanlines

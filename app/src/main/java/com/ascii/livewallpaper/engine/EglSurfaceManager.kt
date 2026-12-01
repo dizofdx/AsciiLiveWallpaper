@@ -18,7 +18,6 @@ class EglSurfaceManager {
     private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
     private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
-    private var eglConfig: EGLConfig? = null
 
     val isReady: Boolean
         get() = eglDisplay != EGL14.EGL_NO_DISPLAY &&
@@ -37,7 +36,6 @@ class EglSurfaceManager {
         val config = chooseConfig(eglDisplay, EGLExt.EGL_OPENGL_ES3_BIT_KHR)
             ?: chooseConfig(eglDisplay, EGL14.EGL_OPENGL_ES2_BIT)
             ?: return false
-        eglConfig = config
 
         val es3Attribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE)
         eglContext = EGL14.eglCreateContext(eglDisplay, config, EGL14.EGL_NO_CONTEXT, es3Attribs, 0)
@@ -103,6 +101,5 @@ class EglSurfaceManager {
         eglDisplay = EGL14.EGL_NO_DISPLAY
         eglContext = EGL14.EGL_NO_CONTEXT
         eglSurface = EGL14.EGL_NO_SURFACE
-        eglConfig = null
     }
 }

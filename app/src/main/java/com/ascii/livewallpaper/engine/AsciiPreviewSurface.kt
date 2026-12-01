@@ -57,6 +57,16 @@ class AsciiPreviewSurface @JvmOverloads constructor(
         }
     }
 
+    fun setAudioDemoMode(enabled: Boolean) {
+        queueEvent {
+            renderer.setPreviewAudioDemo(enabled)
+        }
+    }
+
+    fun currentAudioStatus(): AudioMonitorStatus = renderer.currentAudioStatus()
+
+    fun copyAudioBands(dest: FloatArray) = renderer.copyAudioBands(dest)
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN ||
             event.actionMasked == MotionEvent.ACTION_MOVE
@@ -65,6 +75,14 @@ class AsciiPreviewSurface @JvmOverloads constructor(
             val h = height.coerceAtLeast(1).toFloat()
             renderer.triggerTouchRipple(event.x / w, event.y / h)
         }
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+            performClick()
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
         return true
     }
 

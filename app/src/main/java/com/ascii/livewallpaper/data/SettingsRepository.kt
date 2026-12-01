@@ -50,6 +50,13 @@ class SettingsRepository(private val context: Context) {
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val LOOP_VIDEO = booleanPreferencesKey("loop_video")
         val TARGET_FPS = intPreferencesKey("target_fps")
+        val AUDIO_VIZ_ENABLED = booleanPreferencesKey("audio_viz_enabled")
+        val AUDIO_VIZ_STYLE = stringPreferencesKey("audio_viz_style")
+        val AUDIO_VIZ_HEIGHT = floatPreferencesKey("audio_viz_height")
+        val AUDIO_VIZ_BOTTOM_MARGIN = floatPreferencesKey("audio_viz_bottom_margin")
+        val AUDIO_VIZ_SENSITIVITY = floatPreferencesKey("audio_viz_sensitivity")
+        val AUDIO_VIZ_BEAT_PULSE = floatPreferencesKey("audio_viz_beat_pulse")
+        val AUDIO_VIZ_OPACITY = floatPreferencesKey("audio_viz_opacity")
     }
 
     val settingsFlow: Flow<AsciiSettings> = context.asciiDataStore.data
@@ -94,6 +101,13 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.PLAYBACK_SPEED] = updated.playbackSpeed.coerceIn(0.25f, 2.5f)
             prefs[Keys.LOOP_VIDEO] = updated.loopVideo
             prefs[Keys.TARGET_FPS] = updated.targetFps.coerceIn(30, 120)
+            prefs[Keys.AUDIO_VIZ_ENABLED] = updated.audioVisualizerEnabled
+            prefs[Keys.AUDIO_VIZ_STYLE] = updated.audioVisualizerStyle.name
+            prefs[Keys.AUDIO_VIZ_HEIGHT] = updated.audioVisualizerHeight.coerceIn(0.10f, 0.42f)
+            prefs[Keys.AUDIO_VIZ_BOTTOM_MARGIN] = updated.audioVisualizerBottomMargin.coerceIn(0f, 0.18f)
+            prefs[Keys.AUDIO_VIZ_SENSITIVITY] = updated.audioVisualizerSensitivity.coerceIn(0.4f, 2.2f)
+            prefs[Keys.AUDIO_VIZ_BEAT_PULSE] = updated.audioVisualizerBeatPulse.coerceIn(0f, 1f)
+            prefs[Keys.AUDIO_VIZ_OPACITY] = updated.audioVisualizerOpacity.coerceIn(0.35f, 1f)
         }
     }
 
@@ -138,5 +152,14 @@ class SettingsRepository(private val context: Context) {
         playbackSpeed = (this[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.25f, 2.5f),
         loopVideo = this[Keys.LOOP_VIDEO] ?: true,
         targetFps = (this[Keys.TARGET_FPS] ?: 60).coerceIn(30, 120),
+        audioVisualizerEnabled = this[Keys.AUDIO_VIZ_ENABLED] ?: false,
+        audioVisualizerStyle = this[Keys.AUDIO_VIZ_STYLE]
+            ?.let { runCatching { AudioVisualizerStyle.valueOf(it) }.getOrNull() }
+            ?: AudioVisualizerStyle.BARS,
+        audioVisualizerHeight = (this[Keys.AUDIO_VIZ_HEIGHT] ?: 0.22f).coerceIn(0.10f, 0.42f),
+        audioVisualizerBottomMargin = (this[Keys.AUDIO_VIZ_BOTTOM_MARGIN] ?: 0.04f).coerceIn(0f, 0.18f),
+        audioVisualizerSensitivity = (this[Keys.AUDIO_VIZ_SENSITIVITY] ?: 1.15f).coerceIn(0.4f, 2.2f),
+        audioVisualizerBeatPulse = (this[Keys.AUDIO_VIZ_BEAT_PULSE] ?: 0.45f).coerceIn(0f, 1f),
+        audioVisualizerOpacity = (this[Keys.AUDIO_VIZ_OPACITY] ?: 0.90f).coerceIn(0.35f, 1f),
     )
 }

@@ -2,6 +2,7 @@ package com.ascii.livewallpaper.ui.strings
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.ascii.livewallpaper.data.AppLanguage
+import com.ascii.livewallpaper.data.AudioVisualizerStyle
 import com.ascii.livewallpaper.data.CharsetPreset
 import com.ascii.livewallpaper.data.ColorMode
 import com.ascii.livewallpaper.data.DemoPreset
@@ -16,23 +17,23 @@ data class AppStrings(
     val fpsUnit: String,
     val photoTag: String,
     val videoTag: String,
+    val audioTag: String,
 
     // Toolbar
     val pickMediaCd: String,
     val cycleDemoCd: String,
     val openSettingsCd: String,
     val applyWallpaper: String,
-    val setShort: String,
 
     // Tabs
     val tabSource: String,
     val tabAscii: String,
     val tabColorFx: String,
+    val tabAudio: String,
     val tabMotion: String,
 
     // Source tab
     val secLanguage: String,
-    val languageTitle: String,
     val languageRu: String,
     val languageEn: String,
     val secMediaFile: String,
@@ -80,6 +81,28 @@ data class AppStrings(
     val fpsCaption: String,
     val loopVideoTitle: String,
     val loopVideoSubtitle: String,
+
+    // Audio Visualizer tab
+    val secAudioViz: String,
+    val audioVizEnableTitle: String,
+    val audioVizEnableSubtitle: String,
+    val audioPermissionNeededTitle: String,
+    val audioPermissionNeededSubtitle: String,
+    val audioGrantPermissionButton: String,
+    val audioStatusDisabled: String,
+    val audioStatusActive: String,
+    val audioStatusPaused: String,
+    val audioStatusNoPerm: String,
+    val audioStatusUnavailable: String,
+    val audioDemoPulseTitle: String,
+    val audioDemoPulseSubtitle: String,
+    val secAudioStyle: String,
+    val secAudioLayout: String,
+    val audioHeightTitle: String,
+    val audioBottomMarginTitle: String,
+    val audioSensitivityTitle: String,
+    val audioBeatPulseTitle: String,
+    val audioOpacityTitle: String,
 ) {
     fun sourceLabel(type: SourceType): String = when (type) {
         SourceType.DEMO -> if (this === RuStrings) "3D-Демо" else "3D Demo"
@@ -151,6 +174,27 @@ data class AppStrings(
         StyleBundle.AMBER_RETRO -> if (this === RuStrings) "Янтарь 1984" else "Amber 1984"
         StyleBundle.MATERIAL_YOU -> "Material You"
     }
+
+    fun audioStyleTitle(style: AudioVisualizerStyle): String = when (style) {
+        AudioVisualizerStyle.BARS -> if (this === RuStrings) "Столбики" else "Bars"
+        AudioVisualizerStyle.MIRROR_WAVE -> if (this === RuStrings) "Волна" else "Mirror Wave"
+        AudioVisualizerStyle.HORIZON -> if (this === RuStrings) "Горизонт" else "Horizon"
+        AudioVisualizerStyle.DOTS -> if (this === RuStrings) "Точки" else "Dots"
+        AudioVisualizerStyle.MATRIX_PULSE -> if (this === RuStrings) "Матрица" else "Matrix Pulse"
+    }
+
+    fun audioStyleSubtitle(style: AudioVisualizerStyle): String = when (style) {
+        AudioVisualizerStyle.BARS -> if (this === RuStrings)
+            "Классические столбики с плавно падающими пиками" else "Classic equalizer bars with falling peak caps"
+        AudioVisualizerStyle.MIRROR_WAVE -> if (this === RuStrings)
+            "Симметричная волна от центра экрана к краям" else "Symmetric audio pulse outward from screen center"
+        AudioVisualizerStyle.HORIZON -> if (this === RuStrings)
+            "Сплошной профиль спектра со светящейся кромкой" else "Filled spectrum silhouette with a glowing ridge"
+        AudioVisualizerStyle.DOTS -> if (this === RuStrings)
+            "Минималистичная дискретная сетка под OLED и Брайль" else "Minimalist stepped dot matrix for OLED & Braille"
+        AudioVisualizerStyle.MATRIX_PULSE -> if (this === RuStrings)
+            "Восходящие цифровые импульсы с затухающим хвостом" else "Rising digital column pulses with fading trails"
+    }
 }
 
 val RuStrings = AppStrings(
@@ -160,20 +204,20 @@ val RuStrings = AppStrings(
     fpsUnit = "FPS",
     photoTag = "ФОТО",
     videoTag = "ВИДЕО",
+    audioTag = "EQ",
 
     pickMediaCd = "Выбрать фото или видео",
     cycleDemoCd = "Сменить 3D-сцену",
     openSettingsCd = "Настройки ASCII",
     applyWallpaper = "Установить",
-    setShort = "Установить",
 
     tabSource = "Источник",
     tabAscii = "Символы",
     tabColorFx = "Цвет и FX",
+    tabAudio = "Аудио",
     tabMotion = "Видео",
 
     secLanguage = "Язык интерфейса",
-    languageTitle = "Язык / Language",
     languageRu = "Русский",
     languageEn = "English",
     secMediaFile = "Медиафайл",
@@ -218,6 +262,27 @@ val RuStrings = AppStrings(
     fpsCaption = "60 FPS — оптимальный баланс плавности и автономности. 120 FPS для LTPO-экранов.",
     loopVideoTitle = "Зацикливать видео",
     loopVideoSubtitle = "Бесшовное повторение выбранного ролика",
+
+    secAudioViz = "Аудио-визуализатор",
+    audioVizEnableTitle = "Визуализатор музыки снизу",
+    audioVizEnableSubtitle = "Реагирует на музыку и звук из приложений (видео обоев без звука)",
+    audioPermissionNeededTitle = "Нужен доступ к аудио-миксу",
+    audioPermissionNeededSubtitle = "Android требует разрешение на аудио (RECORD_AUDIO) только для чтения спектра воспроизведения — микрофон не пишется.",
+    audioGrantPermissionButton = "Разрешить доступ",
+    audioStatusDisabled = "ВЫКЛ",
+    audioStatusActive = "СЛУШАЕТ",
+    audioStatusPaused = "ПАУЗА · 0% НАГРУЗКИ",
+    audioStatusNoPerm = "НЕТ ДОСТУПА",
+    audioStatusUnavailable = "НЕДОСТУПНО",
+    audioDemoPulseTitle = "Тест ритма в превью",
+    audioDemoPulseSubtitle = "Синтетический бит только здесь (на обоях выключен)",
+    secAudioStyle = "Стиль визуализатора",
+    secAudioLayout = "Положение и реакция",
+    audioHeightTitle = "Высота зоны снизу",
+    audioBottomMarginTitle = "Отступ от низа (жесты)",
+    audioSensitivityTitle = "Чувствительность спектра",
+    audioBeatPulseTitle = "«Кач» от басов (Beat Kick)",
+    audioOpacityTitle = "Яркость и подложка",
 )
 
 val EnStrings = AppStrings(
@@ -227,20 +292,20 @@ val EnStrings = AppStrings(
     fpsUnit = "FPS",
     photoTag = "PHOTO",
     videoTag = "VIDEO",
+    audioTag = "EQ",
 
     pickMediaCd = "Pick photo or video",
     cycleDemoCd = "Next 3D scene",
     openSettingsCd = "ASCII settings",
     applyWallpaper = "Set Wallpaper",
-    setShort = "Set",
 
     tabSource = "Source",
     tabAscii = "Glyphs",
     tabColorFx = "Color & FX",
+    tabAudio = "Audio",
     tabMotion = "Motion",
 
     secLanguage = "Interface Language",
-    languageTitle = "Language / Язык",
     languageRu = "Русский",
     languageEn = "English",
     secMediaFile = "Media Source",
@@ -285,6 +350,27 @@ val EnStrings = AppStrings(
     fpsCaption = "60 FPS balances crisp fluidity and battery life; 120 FPS targets LTPO displays.",
     loopVideoTitle = "Loop Video",
     loopVideoSubtitle = "Seamless continuous video playback",
+
+    secAudioViz = "Audio Visualizer",
+    audioVizEnableTitle = "Bottom Music Visualizer",
+    audioVizEnableSubtitle = "Reacts to music & app audio (wallpaper video is muted)",
+    audioPermissionNeededTitle = "Audio Mix Access Required",
+    audioPermissionNeededSubtitle = "Android requires RECORD_AUDIO to read playback FFT spectrum (microphone is never recorded).",
+    audioGrantPermissionButton = "Grant Access",
+    audioStatusDisabled = "OFF",
+    audioStatusActive = "ACTIVE",
+    audioStatusPaused = "IDLE · 0% LOAD",
+    audioStatusNoPerm = "NO PERMISSION",
+    audioStatusUnavailable = "UNAVAILABLE",
+    audioDemoPulseTitle = "Studio Beat Test",
+    audioDemoPulseSubtitle = "Synthetic beat in preview only (never runs on wallpaper)",
+    secAudioStyle = "Visualizer Style",
+    secAudioLayout = "Layout & Reactivity",
+    audioHeightTitle = "Bottom Zone Height",
+    audioBottomMarginTitle = "Bottom Safe Offset",
+    audioSensitivityTitle = "Spectrum Sensitivity",
+    audioBeatPulseTitle = "Bass Beat Kick",
+    audioOpacityTitle = "Prominence & Backdrop",
 )
 
 fun stringsFor(language: AppLanguage): AppStrings = when (language) {

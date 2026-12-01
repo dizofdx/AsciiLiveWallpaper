@@ -36,13 +36,13 @@ enum class DemoPreset(val shaderValue: Int, val tag: String) {
     HYPER_TUNNEL(9, "HYPER TUNNEL"),
 }
 
-enum class CharsetPreset(val shortLabel: String, val chars: String) {
-    CLASSIC("@%#", " .:-=+*#%@"),
-    MINIMAL("@*.", " .:+*#"),
-    BLOCKS("▓▒░", " ░▒▓█"),
-    MATRIX("ﾊﾐ1", " 01ﾊﾐﾋｰｳｼﾅﾓﾆｻﾜﾂｵﾘｱﾎﾃﾏｹﾒｴｶｷﾑﾕﾗｾﾈｽﾀﾇﾍ"),
-    BRAILLE("⣿⣾", " ⠀⠁⠃⠇⠏⠟⠿⣿"),
-    CUSTOM("abc", " .:-=+*#%@"),
+enum class CharsetPreset(val chars: String) {
+    CLASSIC(" .:-=+*#%@"),
+    MINIMAL(" .:+*#"),
+    BLOCKS(" ░▒▓█"),
+    MATRIX(" 01ﾊﾐﾋｰｳｼﾅﾓﾆｻﾜﾂｵﾘｱﾎﾃﾏｹﾒｴｶｷﾑﾕﾗｾﾈｽﾀﾇﾍ"),
+    BRAILLE(" ⠀⠁⠃⠇⠏⠟⠿⣿"),
+    CUSTOM(" .:-=+*#%@"),
 }
 
 enum class ColorMode(val shaderValue: Int) {
@@ -55,6 +55,14 @@ enum class ColorMode(val shaderValue: Int) {
 enum class ScaleMode(val shaderValue: Int) {
     FILL(0),
     FIT(1),
+}
+
+enum class AudioVisualizerStyle(val shaderValue: Int) {
+    BARS(0),
+    MIRROR_WAVE(1),
+    HORIZON(2),
+    DOTS(3),
+    MATRIX_PULSE(4),
 }
 
 enum class StyleBundle(
@@ -177,6 +185,15 @@ data class AsciiSettings(
     val playbackSpeed: Float = 1.0f,        // 0.25..2.5
     val loopVideo: Boolean = true,
     val targetFps: Int = 60,                // 30, 45, 60, 90, 120
+
+    // --- Bottom Audio Visualizer ---
+    val audioVisualizerEnabled: Boolean = false,
+    val audioVisualizerStyle: AudioVisualizerStyle = AudioVisualizerStyle.BARS,
+    val audioVisualizerHeight: Float = 0.22f,       // 0.10..0.42 fraction of screen height
+    val audioVisualizerBottomMargin: Float = 0.04f, // 0.0..0.18 safe bottom offset
+    val audioVisualizerSensitivity: Float = 1.15f,  // 0.4..2.2
+    val audioVisualizerBeatPulse: Float = 0.45f,    // 0.0..1.0 bass kick on glow & scene
+    val audioVisualizerOpacity: Float = 0.90f,      // 0.35..1.0
 ) {
     val activeCharset: String
         get() {

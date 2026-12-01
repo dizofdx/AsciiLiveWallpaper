@@ -3,10 +3,8 @@ package com.ascii.livewallpaper.engine
 import android.content.Context
 import android.graphics.Color
 import android.graphics.SurfaceTexture
-import android.net.Uri
 import android.opengl.GLES11Ext
 import android.opengl.GLES30
-import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
@@ -34,8 +32,6 @@ import java.nio.FloatBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
 
 private const val TAG = "AsciiGLRenderer"
 
@@ -43,15 +39,25 @@ private const val TAG = "AsciiGLRenderer"
  * Shared OpenGL ES 3.0 ASCII renderer used by both the in-app [AsciiPreviewSurface]
  * and [com.ascii.livewallpaper.service.AsciiWallpaperService].
  */
-class AsciiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
+class AsciiGLRenderer(
+    context: Context,
+    onAudioWakeRequested: (() -> Unit)? = null,
+) {
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val spectrumProcessor = AudioSpectrumProcessor()
+    private val audioMonitor = SystemAudioMonitor(appContext, spectrumProcessor, onAudioWakeRequested)
+    private val renderBands = FloatArray(AudioSpectrumProcessor.BAND_COUNT)
+    private val renderPeaks = FloatArray(AudioSpectrumProcessor.BAND_COUNT)
 
     @Volatile
     var settings: AsciiSettings = AsciiSettings()
         private set
+
+    @Volatile
+    private var previewAudioDemo: Boolean = false
 
     // ---- GL program & buffers ----
     private var programId: Int = 0
@@ -128,6 +134,16 @@ class AsciiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var uCrtCurvature = -1
     private var uTouchPos = -1
     private var uTouchAge = -1
+    private var uVizEnabled = -1
+    private var uVizStyle = -1
+    private var uVizHeight = -1
+    private var uVizBottomMargin = -1
+    private var uVizOpacity = -1
+    private var uVizBeatPulse = -1
+    private var uAudioBands = -1
+    private var uAudioPeaks = -1
+    private var uAudioBass = -1
+    private var uAudioEnergy = -1
 
     private val quadVertices: FloatBuffer = ByteBuffer
         .allocateDirect(4 * 4 * 4)
@@ -148,6 +164,11 @@ class AsciiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
     fun updateSettings(newSettings: AsciiSettings) {
         val previous = settings
         settings = newSettings
+        audioMonitor.configure(
+            isEnabled = newSettings.audioVisualizerEnabled,
+            sensitivityValue = newSettings.audioVisualizerSensitivity,
+            previewDemoPulse = previewAudioDemo,
+        )
 
         val uri = newSettings.mediaUri
         if (newSettings.sourceType == SourceType.VIDEO && uri != null) {
@@ -167,6 +188,7 @@ class AsciiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     fun setVisible(visible: Boolean) {
         isVisible = visible
+        audioMonitor.setVisible(visible)
         mainHandler.post {
             val player = exoPlayer ?: return@post
             if (visible) {
@@ -182,6 +204,21 @@ class AsciiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
     }
 
+    fun setPreviewAudioDemo(enabled: Boolean) {
+        previewAudioDemo = enabled
+        audioMonitor.configure(
+            isEnabled = settings.audioVisualizerEnabled,
+            sensitivityValue = settings.audioVisualizerSensitivity,
+            previewDemoPulse = enabled,
+        )
+    }
+
+    fun needsAudioAnimation(): Boolean = audioMonitor.needsContinuousFrames()
+
+    fun currentAudioStatus(): AudioMonitorStatus = audioMonitor.currentStatus()
+
+    fun copyAudioBands(dest: FloatArray) = audioMonitor.copyBands(dest)
+
     fun triggerTouchRipple(normX: Float, normY: Float) {
         if (!settings.touchRipple) return
         touchX = normX.coerceIn(0f, 1f)
@@ -194,20 +231,6 @@ class AsciiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
         if (!settings.touchRipple || touchTimeNs == 0L) return false
         val ageSec = (System.nanoTime() - touchTimeNs) / 1_000_000_000f
         return ageSec in 0f..1.65f
-    }
-
-    // ---- GLSurfaceView.Renderer ----
-
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        onGlContextCreated()
-    }
-
-    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
-        onGlViewportChanged(width, height)
-    }
-
-    override fun onDrawFrame(gl: GL10?) {
-        renderFrame()
     }
 
     fun onGlContextCreated() {
@@ -254,6 +277,12 @@ class AsciiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
 
         val current = settings
+        audioMonitor.setVisible(isVisible)
+        audioMonitor.configure(
+            isEnabled = current.audioVisualizerEnabled,
+            sensitivityValue = current.audioVisualizerSensitivity,
+            previewDemoPulse = previewAudioDemo,
+        )
         if (current.sourceType == SourceType.VIDEO && current.mediaUri != null) {
             prepareVideo(current.mediaUri, current.playbackSpeed, current.loopVideo)
         } else if (current.sourceType == SourceType.IMAGE && current.mediaUri != null) {
@@ -313,6 +342,9 @@ class AsciiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
 
         val nowNs = System.nanoTime()
+        if (current.audioVisualizerEnabled) {
+            audioMonitor.updateForFrame(nowNs)
+        }
         val elapsedSec = ((nowNs - startTimeNs) / 1_000_000_000.0).toFloat() * current.playbackSpeed
         val touchAgeSec = if (current.touchRipple && touchTimeNs != 0L) {
             ((nowNs - touchTimeNs) / 1_000_000_000.0).toFloat()
@@ -375,6 +407,27 @@ class AsciiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
         GLES30.glUniform2f(uTouchPos, touchX, touchY)
         GLES30.glUniform1f(uTouchAge, touchAgeSec)
 
+        val vizActive = current.audioVisualizerEnabled &&
+            (audioMonitor.needsContinuousFrames() ||
+                spectrumProcessor.overallEnergy > 0.002f ||
+                spectrumProcessor.bassEnergy > 0.002f)
+        if (vizActive) {
+            spectrumProcessor.snapshotTo(renderBands, renderPeaks)
+        } else {
+            renderBands.fill(0f)
+            renderPeaks.fill(0f)
+        }
+        GLES30.glUniform1i(uVizEnabled, if (vizActive) 1 else 0)
+        GLES30.glUniform1i(uVizStyle, current.audioVisualizerStyle.shaderValue)
+        GLES30.glUniform1f(uVizHeight, current.audioVisualizerHeight.coerceIn(0.10f, 0.42f))
+        GLES30.glUniform1f(uVizBottomMargin, current.audioVisualizerBottomMargin.coerceIn(0f, 0.18f))
+        GLES30.glUniform1f(uVizOpacity, current.audioVisualizerOpacity.coerceIn(0.35f, 1f))
+        GLES30.glUniform1f(uVizBeatPulse, current.audioVisualizerBeatPulse.coerceIn(0f, 1f))
+        GLES30.glUniform1fv(uAudioBands, AudioSpectrumProcessor.BAND_COUNT, renderBands, 0)
+        GLES30.glUniform1fv(uAudioPeaks, AudioSpectrumProcessor.BAND_COUNT, renderPeaks, 0)
+        GLES30.glUniform1f(uAudioBass, spectrumProcessor.bassEnergy)
+        GLES30.glUniform1f(uAudioEnergy, spectrumProcessor.overallEnergy)
+
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboId)
         GLES30.glEnableVertexAttribArray(0)
         GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 16, 0)
@@ -401,6 +454,7 @@ class AsciiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     /** Releases GL resources on the GL thread and ExoPlayer on the Main thread. */
     fun release() {
+        audioMonitor.release()
         ioScope.cancel()
         currentVideoUri = null
         currentPhotoUri = null
@@ -616,6 +670,16 @@ class AsciiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
         uCrtCurvature = GLES30.glGetUniformLocation(programId, "uCrtCurvature")
         uTouchPos = GLES30.glGetUniformLocation(programId, "uTouchPos")
         uTouchAge = GLES30.glGetUniformLocation(programId, "uTouchAge")
+        uVizEnabled = GLES30.glGetUniformLocation(programId, "uVizEnabled")
+        uVizStyle = GLES30.glGetUniformLocation(programId, "uVizStyle")
+        uVizHeight = GLES30.glGetUniformLocation(programId, "uVizHeight")
+        uVizBottomMargin = GLES30.glGetUniformLocation(programId, "uVizBottomMargin")
+        uVizOpacity = GLES30.glGetUniformLocation(programId, "uVizOpacity")
+        uVizBeatPulse = GLES30.glGetUniformLocation(programId, "uVizBeatPulse")
+        uAudioBands = GLES30.glGetUniformLocation(programId, "uAudioBands")
+        uAudioPeaks = GLES30.glGetUniformLocation(programId, "uAudioPeaks")
+        uAudioBass = GLES30.glGetUniformLocation(programId, "uAudioBass")
+        uAudioEnergy = GLES30.glGetUniformLocation(programId, "uAudioEnergy")
     }
 
     private fun buildProgramWithFallback(vertSrc: String, fragSrc: String): Int {
@@ -658,5 +722,5 @@ class AsciiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     private fun readRawResource(resId: Int): String =
-        context.resources.openRawResource(resId).bufferedReader().use { it.readText() }
+        appContext.resources.openRawResource(resId).bufferedReader().use { it.readText() }
 }

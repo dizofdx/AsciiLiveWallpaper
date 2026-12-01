@@ -6,6 +6,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -23,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,25 +37,38 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.ascii.livewallpaper.data.AppLanguage
 import com.ascii.livewallpaper.data.AsciiSettings
+import com.ascii.livewallpaper.data.AudioVisualizerStyle
 import com.ascii.livewallpaper.data.CharsetPreset
 import com.ascii.livewallpaper.data.ColorMode
 import com.ascii.livewallpaper.data.DemoPreset
 import com.ascii.livewallpaper.data.ScaleMode
 import com.ascii.livewallpaper.data.SourceType
 import com.ascii.livewallpaper.data.StyleBundle
+import com.ascii.livewallpaper.engine.AudioMonitorStatus
+import com.ascii.livewallpaper.engine.AudioSpectrumProcessor
 import com.ascii.livewallpaper.ui.strings.LocalAppStrings
 import com.ascii.livewallpaper.ui.theme.ExpressiveMotion
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -60,6 +77,7 @@ private enum class SettingsTab {
     SOURCE,
     ASCII,
     COLOR_FX,
+    AUDIO,
     MOTION,
 }
 
@@ -87,8 +105,14 @@ private val BG_SWATCHES = listOf(
 fun AsciiSettingsBottomSheet(
     settings: AsciiSettings,
     sheetState: SheetState,
+    hasAudioPermission: Boolean,
+    audioStatus: AudioMonitorStatus,
+    previewAudioDemo: Boolean,
+    readAudioBands: (FloatArray) -> Unit,
     onDismiss: () -> Unit,
     onPickMedia: () -> Unit,
+    onRequestAudioPermission: () -> Unit,
+    onTogglePreviewAudioDemo: (Boolean) -> Unit,
     onUpdate: ((AsciiSettings) -> AsciiSettings) -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -99,7 +123,7 @@ fun AsciiSettingsBottomSheet(
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.28f),
+        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.16f),
         dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
         Column(
@@ -134,9 +158,11 @@ fun AsciiSettingsBottomSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Spring-morphing category tabs
+            // Spring-morphing scrollable category tabs
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SettingsTab.entries.forEach { tab ->
@@ -144,13 +170,13 @@ fun AsciiSettingsBottomSheet(
                         SettingsTab.SOURCE -> strings.tabSource
                         SettingsTab.ASCII -> strings.tabAscii
                         SettingsTab.COLOR_FX -> strings.tabColorFx
+                        SettingsTab.AUDIO -> strings.tabAudio
                         SettingsTab.MOTION -> strings.tabMotion
                     }
                     MorphingSelectionChip(
                         label = title,
                         selected = activeTab == tab,
                         onClick = { activeTab = tab },
-                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -189,6 +215,16 @@ fun AsciiSettingsBottomSheet(
                         )
                         SettingsTab.COLOR_FX -> ColorFxTabContent(
                             settings = settings,
+                            onUpdate = onUpdate,
+                        )
+                        SettingsTab.AUDIO -> AudioTabContent(
+                            settings = settings,
+                            hasAudioPermission = hasAudioPermission,
+                            audioStatus = audioStatus,
+                            previewAudioDemo = previewAudioDemo,
+                            readAudioBands = readAudioBands,
+                            onRequestAudioPermission = onRequestAudioPermission,
+                            onTogglePreviewAudioDemo = onTogglePreviewAudioDemo,
                             onUpdate = onUpdate,
                         )
                         SettingsTab.MOTION -> MotionTabContent(
@@ -599,6 +635,280 @@ private fun MotionTabContent(
         checked = settings.loopVideo,
         onCheckedChange = { loop -> onUpdate { it.copy(loopVideo = loop) } },
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AudioTabContent(
+    settings: AsciiSettings,
+    hasAudioPermission: Boolean,
+    audioStatus: AudioMonitorStatus,
+    previewAudioDemo: Boolean,
+    readAudioBands: (FloatArray) -> Unit,
+    onRequestAudioPermission: () -> Unit,
+    onTogglePreviewAudioDemo: (Boolean) -> Unit,
+    onUpdate: ((AsciiSettings) -> AsciiSettings) -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val statusBadge = when (audioStatus) {
+        AudioMonitorStatus.DISABLED -> strings.audioStatusDisabled
+        AudioMonitorStatus.NO_PERMISSION -> strings.audioStatusNoPerm
+        AudioMonitorStatus.IDLE_PAUSED -> strings.audioStatusPaused
+        AudioMonitorStatus.ACTIVE_MUSIC -> strings.audioStatusActive
+        AudioMonitorStatus.UNAVAILABLE -> strings.audioStatusUnavailable
+    }
+
+    ExpressiveSectionHeader(
+        index = "01",
+        title = strings.secAudioViz,
+        trailingText = statusBadge,
+    )
+
+    ExpressiveToggleRow(
+        title = strings.audioVizEnableTitle,
+        subtitle = strings.audioVizEnableSubtitle,
+        checked = settings.audioVisualizerEnabled,
+        onCheckedChange = { enabled ->
+            onUpdate { it.copy(audioVisualizerEnabled = enabled) }
+            if (enabled && !hasAudioPermission) {
+                onRequestAudioPermission()
+            }
+            if (!enabled) {
+                onTogglePreviewAudioDemo(false)
+            }
+        },
+    )
+
+    if (settings.audioVisualizerEnabled) {
+        LiveAudioSpectrumCard(
+            style = settings.audioVisualizerStyle,
+            opacity = settings.audioVisualizerOpacity,
+            readAudioBands = readAudioBands,
+        )
+    }
+
+    if (settings.audioVisualizerEnabled && !hasAudioPermission) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = strings.audioPermissionNeededTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    text = strings.audioPermissionNeededSubtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                )
+                FilledTonalButton(
+                    onClick = onRequestAudioPermission,
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(strings.audioGrantPermissionButton)
+                }
+            }
+        }
+    }
+
+    if (settings.audioVisualizerEnabled) {
+        ExpressiveToggleRow(
+            title = strings.audioDemoPulseTitle,
+            subtitle = strings.audioDemoPulseSubtitle,
+            checked = previewAudioDemo,
+            onCheckedChange = onTogglePreviewAudioDemo,
+        )
+    }
+
+    ExpressiveSectionHeader(
+        index = "02",
+        title = strings.secAudioStyle,
+        trailingText = strings.audioStyleTitle(settings.audioVisualizerStyle).uppercase(),
+    )
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AudioVisualizerStyle.entries.forEach { style ->
+            MorphingSelectionChip(
+                label = strings.audioStyleTitle(style),
+                selected = settings.audioVisualizerStyle == style,
+                onClick = { onUpdate { it.copy(audioVisualizerStyle = style) } },
+            )
+        }
+    }
+
+    Text(
+        text = strings.audioStyleSubtitle(settings.audioVisualizerStyle),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    ExpressiveSectionHeader(
+        index = "03",
+        title = strings.secAudioLayout,
+    )
+
+    ExpressiveHapticSlider(
+        title = strings.audioHeightTitle,
+        valueText = "${(settings.audioVisualizerHeight * 100).roundToInt()}%",
+        value = settings.audioVisualizerHeight,
+        valueRange = 0.10f..0.42f,
+        onValueChange = { v -> onUpdate { it.copy(audioVisualizerHeight = v) } },
+    )
+
+    ExpressiveHapticSlider(
+        title = strings.audioBottomMarginTitle,
+        valueText = "${(settings.audioVisualizerBottomMargin * 100).roundToInt()}%",
+        value = settings.audioVisualizerBottomMargin,
+        valueRange = 0f..0.18f,
+        onValueChange = { v -> onUpdate { it.copy(audioVisualizerBottomMargin = v) } },
+    )
+
+    ExpressiveHapticSlider(
+        title = strings.audioSensitivityTitle,
+        valueText = String.format(Locale.US, "%.2fx", settings.audioVisualizerSensitivity),
+        value = settings.audioVisualizerSensitivity,
+        valueRange = 0.4f..2.2f,
+        onValueChange = { v -> onUpdate { it.copy(audioVisualizerSensitivity = v) } },
+    )
+
+    ExpressiveHapticSlider(
+        title = strings.audioBeatPulseTitle,
+        valueText = "${(settings.audioVisualizerBeatPulse * 100).roundToInt()}%",
+        value = settings.audioVisualizerBeatPulse,
+        valueRange = 0f..1f,
+        onValueChange = { v -> onUpdate { it.copy(audioVisualizerBeatPulse = v) } },
+    )
+
+    ExpressiveHapticSlider(
+        title = strings.audioOpacityTitle,
+        valueText = "${(settings.audioVisualizerOpacity * 100).roundToInt()}%",
+        value = settings.audioVisualizerOpacity,
+        valueRange = 0.35f..1f,
+        onValueChange = { v -> onUpdate { it.copy(audioVisualizerOpacity = v) } },
+    )
+}
+
+@Composable
+private fun LiveAudioSpectrumCard(
+    style: AudioVisualizerStyle,
+    opacity: Float,
+    readAudioBands: (FloatArray) -> Unit,
+) {
+    val bands = remember { FloatArray(AudioSpectrumProcessor.BAND_COUNT) }
+    var drawTick by remember { mutableIntStateOf(0) }
+    val accentColor = MaterialTheme.colorScheme.primary
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            readAudioBands(bands)
+            drawTick++
+            delay(33L)
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            if (drawTick < 0) return@Canvas
+            val count = bands.size
+            val slotW = size.width / count
+            val alpha = opacity.coerceIn(0.35f, 1f)
+            val barColor = accentColor.copy(alpha = alpha)
+
+            when (style) {
+                AudioVisualizerStyle.BARS,
+                AudioVisualizerStyle.MATRIX_PULSE -> {
+                    val barW = (slotW * 0.64f).coerceAtLeast(2f)
+                    for (i in 0 until count) {
+                        val amp = bands[i].coerceIn(0.03f, 1f)
+                        val h = size.height * amp
+                        drawRoundRect(
+                            color = barColor,
+                            topLeft = Offset(i * slotW + (slotW - barW) * 0.5f, size.height - h),
+                            size = Size(barW, h),
+                            cornerRadius = CornerRadius(3f, 3f),
+                        )
+                    }
+                }
+                AudioVisualizerStyle.DOTS -> {
+                    val rows = 6
+                    val dotR = (minOf(slotW, size.height / rows) * 0.32f).coerceAtLeast(2f)
+                    for (i in 0 until count) {
+                        val litRows = (bands[i].coerceIn(0f, 1f) * rows).roundToInt().coerceAtLeast(1)
+                        val cx = i * slotW + slotW * 0.5f
+                        for (r in 0 until litRows) {
+                            val cy = size.height - (r + 0.5f) * (size.height / rows)
+                            drawCircle(
+                                color = barColor,
+                                radius = dotR,
+                                center = Offset(cx, cy),
+                            )
+                        }
+                    }
+                }
+                AudioVisualizerStyle.MIRROR_WAVE -> {
+                    val midY = size.height * 0.5f
+                    val barW = (slotW * 0.68f).coerceAtLeast(2f)
+                    for (i in 0 until count) {
+                        val mirrorIdx = kotlin.math.abs((i.toFloat() / (count - 1)) - 0.5f) * 2f
+                        val srcIdx = (mirrorIdx * (count - 1)).roundToInt().coerceIn(0, count - 1)
+                        val halfH = (size.height * 0.48f) * bands[srcIdx].coerceIn(0.05f, 1f)
+                        drawRoundRect(
+                            color = barColor,
+                            topLeft = Offset(i * slotW + (slotW - barW) * 0.5f, midY - halfH),
+                            size = Size(barW, halfH * 2f),
+                            cornerRadius = CornerRadius(3f, 3f),
+                        )
+                    }
+                }
+                AudioVisualizerStyle.HORIZON -> {
+                    val path = Path()
+                    val strokePath = Path()
+                    path.moveTo(0f, size.height)
+                    for (i in 0 until count) {
+                        val x = (i.toFloat() / (count - 1)) * size.width
+                        val y = size.height * (1f - bands[i].coerceIn(0.03f, 0.95f))
+                        if (i == 0) {
+                            strokePath.moveTo(x, y)
+                        } else {
+                            strokePath.lineTo(x, y)
+                        }
+                        path.lineTo(x, y)
+                    }
+                    path.lineTo(size.width, size.height)
+                    path.close()
+                    drawPath(path = path, color = barColor.copy(alpha = alpha * 0.35f))
+                    drawPath(path = strokePath, color = barColor, style = Stroke(width = 3f))
+                }
+            }
+        }
+    }
 }
 
 private fun absDiff(a: Float, b: Float): Float = kotlin.math.abs(a - b)

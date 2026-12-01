@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized ASCII grid ring / aperture inspired by Event Horizon -->
+    <path
+        android:strokeColor="#F4F7FA"
+        android:strokeWidth="3.2"
+        android:pathData="M54,28 A26,26 0 1,0 54,80 A26,26 0 1,0 54,28 Z" />
+    <path
+        android:strokeColor="#9AA6B8"
+        android:strokeWidth="2.2"
+        android:pathData="M24,54 Q54,40 84,54 Q54,68 24,54 Z" />
+    <path
+        android:fillColor="#00FF6A"
+        android:pathData="M50,50h8v8h-8z" />
+    <path
+        android:fillColor="#F4F7FA"
+        android:pathData="M34,34h4v4h-4z M70,34h4v4h-4z M34,70h4v4h-4z M70,70h4v4h-4z" />
+</vector>

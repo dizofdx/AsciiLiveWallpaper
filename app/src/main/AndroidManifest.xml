@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+
     <uses-feature
         android:name="android.software.live_wallpaper"
         android:required="true" />
@@ -10,17 +15,17 @@
         android:required="true" />
 
     <application
-        android:name=".AsciiWallpaperApp"
         android:allowBackup="true"
         android:hardwareAccelerated="true"
-        android:icon="@drawable/ic_wallpaper_thumb"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@drawable/ic_wallpaper_thumb"
+        android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.AsciiLiveWallpaper">
 
+        <!-- Main studio & preview activity -->
         <activity
-            android:name=".MainActivity"
+            android:name=".ui.screens.MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:theme="@style/Theme.AsciiLiveWallpaper">
@@ -30,17 +35,31 @@
             </intent-filter>
         </activity>
 
+        <!-- Wallpaper picker settings activity -->
+        <activity
+            android:name=".ui.screens.WallpaperPreviewActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:theme="@style/Theme.AsciiLiveWallpaper">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WALLPAPER_SETTINGS" />
+            </intent-filter>
+        </activity>
+
+        <!-- ASCII Live Wallpaper Service -->
         <service
             android:name=".service.AsciiWallpaperService"
             android:exported="true"
-            android:label="@string/wallpaper_label"
+            android:label="@string/app_name"
             android:permission="android.permission.BIND_WALLPAPER">
             <intent-filter>
                 <action android:name="android.service.wallpaper.WallpaperService" />
             </intent-filter>
             <meta-data
                 android:name="android.service.wallpaper"
-                android:resource="@xml/ascii_wallpaper" />
+                android:resource="@xml/wallpaper" />
         </service>
+
     </application>
+
 </manifest>

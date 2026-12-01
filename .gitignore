@@ -20,5 +20,9 @@ local.properties
 .DS_Store
 Thumbs.db
 *.log
+
+# Reference media
+video_2026-11-21_13-45-27.mp4
+
 # AGP 9 release output
 app/release/
